@@ -48,6 +48,8 @@ team_t team = {
 #define DSIZE 8
 #define CHUNKSIZE (1 << 12)
 
+#define MAX(x, y) ((x) > (y) ? (x) : (y))
+
 #define PACK(size, alloc) ((size) | (alloc))
 
 #define GET(p) (*(unsigned int*)(p))
@@ -132,20 +134,61 @@ int mm_init(void)
     return 0;
 }
 
+static void* find_fit(size_t asize)
+{
+    for (void* ptr = heap_listp; GET_SIZE(HDRP(ptr)) != 0; ptr = NEXT_BLKP(ptr)) {
+        if (!GET_ALLOC(HDRP(ptr)) && GET_SIZE(HDRP(ptr)) >= asize) {
+           return ptr;
+        }
+    }
+    return NULL;
+}
+
+static void place(void* bp, size_t asize)
+{
+    size_t csize = GET_SIZE(HDRP(bp));
+    if (asize + 2 * DSIZE <= csize) {
+        PUT(HDRP(bp), PACK(asize, 1));
+        PUT(FTRP(bp), PACK(asize, 1));
+        PUT(HDRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+        PUT(FTRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+    }
+    else {
+        PUT(HDRP(bp), PACK(csize, 1));
+        PUT(FTRP(bp), PACK(csize, 1));
+    }
+}
+
 /* 
  * mm_malloc - Allocate a block by incrementing the brk pointer.
  *     Always allocate a block whose size is a multiple of the alignment.
  */
 void *mm_malloc(size_t size)
 {
-    int newsize = ALIGN(size + SIZE_T_SIZE);
-    void *p = mem_sbrk(newsize);
-    if (p == (void *)-1)
-	return NULL;
-    else {
-        *(size_t *)p = size;
-        return (void *)((char *)p + SIZE_T_SIZE);
+    if (!size) {
+        return NULL;
     }
+    size_t asize;
+    if (size <= DSIZE) {
+        asize = 2 * DSIZE;
+    }
+    else {
+        asize = DSIZE * ((size + (DSIZE) + (DSIZE - 1)) / DSIZE);
+    }
+
+    void* bp;
+    if ((bp = find_fit(asize)) != NULL) {
+        place(bp, asize);
+        return bp;
+    }
+
+    size_t expandsize = MAX(asize, CHUNKSIZE);
+    if ((bp = extend_heap(expandsize / WSIZE)) == NULL) {
+        return NULL;
+    }
+
+    place(bp, asize);
+    return bp;
 }
 
 /*
@@ -164,18 +207,26 @@ void mm_free(void *ptr)
  */
 void *mm_realloc(void *ptr, size_t size)
 {
-    void *oldptr = ptr;
-    void *newptr;
-    size_t copySize;
+    if (ptr == NULL) {
+        return mm_malloc(size);
+    }
     
-    newptr = mm_malloc(size);
-    if (newptr == NULL)
-      return NULL;
-    copySize = *(size_t *)((char *)oldptr - SIZE_T_SIZE);
-    if (size < copySize)
-      copySize = size;
-    memcpy(newptr, oldptr, copySize);
-    mm_free(oldptr);
+    if (size == 0) {
+        mm_free(ptr);
+        return NULL;
+    }
+
+    void* newptr;
+    if ((newptr = mm_malloc(size)) == NULL) {
+        return NULL;
+    }
+
+    size_t old_size = GET_SIZE(HDRP(ptr)) - DSIZE;
+    size_t copy_size = (old_size < size ? old_size : size);
+    memcpy(newptr, ptr, copy_size);
+
+    mm_free(ptr);
+
     return newptr;
 }
 
