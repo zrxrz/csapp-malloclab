@@ -64,7 +64,45 @@ team_t team = {
 #define NEXT_BLKP(bp) ((char*)(bp) + GET_SIZE(HDRP(bp)))
 #define PREV_BLKP(bp) ((char*)(bp) - GET_SIZE((char*)(bp) - DSIZE))
 
+#define GET_PREV(bp) (*(unsigned int*)(bp))
+#define GET_NEXT(bp) (*(unsigned int*)((char*)(bp) + WSIZE))
+
+#define SET_PREV(bp, val) (*(unsigned int*)(bp) = (unsigned int)(val))
+#define SET_NEXT(bp, val) (*(unsigned int*)((char*)(bp) + WSIZE) = (unsigned int)(val))
+
 static char* heap_listp = 0;
+static void* free_listp = NULL;
+
+static void insert_node(void* bp)
+{
+    SET_NEXT(bp, free_listp);
+    SET_PREV(bp, 0);
+    if (free_listp != NULL) {
+        SET_PREV(free_listp, bp);
+    }
+    free_listp = bp;
+}
+
+static void delete_node(void* bp)
+{
+    void* prev_blk = (void*)GET_PREV(bp);
+    void* next_blk = (void*)GET_NEXT(bp);
+
+    if (prev_blk == NULL && next_blk == NULL) {
+        free_listp = NULL;
+    }
+    else if (prev_blk == NULL) {
+        SET_PREV(next_blk, 0);
+        free_listp = next_blk;
+    }
+    else if (next_blk == NULL) {
+        SET_NEXT(prev_blk, 0);
+    }
+    else {
+        SET_NEXT(prev_blk, next_blk);
+        SET_PREV(next_blk, prev_blk);
+    }
+}
 
 static void* coalesce(void* bp)
 {
