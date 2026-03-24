@@ -326,6 +326,23 @@ void *mm_realloc(void *ptr, size_t size)
             // insert_node(ptr); leads block prev and next pointer override original data
             shrink(ptr, asize);
         }
+        else if (next_asize == 0) {
+            if (mem_sbrk(asize - casize) == (void*)-1) {
+                return NULL;
+            }
+            PUT(HDRP(ptr), PACK(asize, 1));
+            PUT(FTRP(ptr), PACK(asize, 1));
+            PUT(HDRP(NEXT_BLKP(ptr)), PACK(0, 1));
+        }
+        else if (!next_alloc && GET_SIZE(HDRP(NEXT_BLKP(next_blk))) == 0) {
+            if (mem_sbrk(asize - casize - next_asize) == (void*)-1) {
+                return NULL;
+            }
+            delete_node(next_blk);
+            PUT(HDRP(ptr), PACK(asize, 1));
+            PUT(FTRP(ptr), PACK(asize, 1));
+            PUT(HDRP(NEXT_BLKP(ptr)), PACK(0, 1));
+        }
         else {
             void* newptr;
             if ((newptr = mm_malloc(size)) == NULL) {
