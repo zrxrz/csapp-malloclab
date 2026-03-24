@@ -111,25 +111,31 @@ static void* coalesce(void* bp)
     size_t size = GET_SIZE(HDRP(bp));
 
     if (prev_alloc && next_alloc) {
+        insert_node(bp);
         return bp;
     }
     else if (prev_alloc && !next_alloc) {
+        delete_node(NEXT_BLKP(bp));
         size += GET_SIZE(HDRP(NEXT_BLKP(bp)));
         PUT(HDRP(bp), PACK(size, 0));
         PUT(FTRP(bp), PACK(size, 0));
     }
     else if (!prev_alloc && next_alloc) {
+        delete_node(PREV_BLKP(bp));
         size += GET_SIZE(FTRP(PREV_BLKP(bp)));
         PUT(HDRP(PREV_BLKP(bp)), PACK(size, 0));
         PUT(FTRP(bp), PACK(size, 0));
         bp = PREV_BLKP(bp);
     }
     else {
+        delete_node(NEXT_BLKP(bp));
+        delete_node(PREV_BLKP(bp));
         size +=  GET_SIZE(HDRP(NEXT_BLKP(bp))) + GET_SIZE(FTRP(PREV_BLKP(bp)));
         PUT(HDRP(PREV_BLKP(bp)), PACK(size, 0));
         PUT(FTRP(NEXT_BLKP(bp)), PACK(size, 0));
         bp = PREV_BLKP(bp);
     }
+    insert_node(bp);
     return bp;
 }
 
@@ -155,6 +161,8 @@ static void* extend_heap(size_t words)
  */
 int mm_init(void)
 {
+    free_listp = NULL;
+
     if ((long)(heap_listp = mem_sbrk(4 * WSIZE)) == -1) {
         return -1;
     }
@@ -174,8 +182,8 @@ int mm_init(void)
 
 static void* find_fit(size_t asize)
 {
-    for (void* ptr = heap_listp; GET_SIZE(HDRP(ptr)) != 0; ptr = NEXT_BLKP(ptr)) {
-        if (!GET_ALLOC(HDRP(ptr)) && GET_SIZE(HDRP(ptr)) >= asize) {
+    for (void* ptr = free_listp; ptr != NULL; ptr = (void*)GET_NEXT(ptr)) {
+        if (GET_SIZE(HDRP(ptr)) >= asize) {
            return ptr;
         }
     }
@@ -184,12 +192,14 @@ static void* find_fit(size_t asize)
 
 static void place(void* bp, size_t asize)
 {
+    delete_node(bp);
     size_t csize = GET_SIZE(HDRP(bp));
     if (asize + 2 * DSIZE <= csize) {
         PUT(HDRP(bp), PACK(asize, 1));
         PUT(FTRP(bp), PACK(asize, 1));
         PUT(HDRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
         PUT(FTRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+        insert_node(NEXT_BLKP(bp));
     }
     else {
         PUT(HDRP(bp), PACK(csize, 1));
