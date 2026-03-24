@@ -47,6 +47,7 @@ team_t team = {
 #define WSIZE 4
 #define DSIZE 8
 #define CHUNKSIZE (1 << 12)
+#define LIST_COUNT 15
 
 #define MAX(x, y) ((x) > (y) ? (x) : (y))
 
@@ -71,29 +72,47 @@ team_t team = {
 #define SET_NEXT(bp, val) (*(unsigned int*)((char*)(bp) + WSIZE) = (unsigned int)(val))
 
 static char* heap_listp = 0;
-static void* free_listp = NULL;
+static void** seg_listp = 0;
+
+static int get_list_index(size_t size)
+{
+    int idx = 0;
+    size_t class_size = 32;
+    // use infinite loop with break's inverse to understand
+    while (idx < LIST_COUNT - 1 && class_size <= size) {
+        class_size <<= 1;
+        idx++;
+    }
+    return idx;
+}
 
 static void insert_node(void* bp)
 {
-    SET_NEXT(bp, free_listp);
+    size_t size = GET_SIZE(HDRP(bp));
+    int idx = get_list_index(size);
+
+    SET_NEXT(bp, seg_listp[idx]);
     SET_PREV(bp, 0);
-    if (free_listp != NULL) {
-        SET_PREV(free_listp, bp);
+    if (seg_listp[idx] != NULL) {
+        SET_PREV(seg_listp[idx], bp);
     }
-    free_listp = bp;
+    seg_listp[idx] = bp;
 }
 
 static void delete_node(void* bp)
 {
+    size_t size = GET_SIZE(HDRP(bp));
+    int idx = get_list_index(size);
+    
     void* prev_blk = (void*)GET_PREV(bp);
     void* next_blk = (void*)GET_NEXT(bp);
 
     if (prev_blk == NULL && next_blk == NULL) {
-        free_listp = NULL;
+        seg_listp[idx] = NULL;
     }
     else if (prev_blk == NULL) {
         SET_PREV(next_blk, 0);
-        free_listp = next_blk;
+        seg_listp[idx] = next_blk;
     }
     else if (next_blk == NULL) {
         SET_NEXT(prev_blk, 0);
@@ -161,7 +180,14 @@ static void* extend_heap(size_t words)
  */
 int mm_init(void)
 {
-    free_listp = NULL;
+    size_t pad_words = (LIST_COUNT % 2) ? 1 : 0;
+    if ((long)(seg_listp = mem_sbrk((LIST_COUNT + pad_words) * WSIZE)) == -1) {
+        return -1;
+    }
+
+    for (int i = 0; i < LIST_COUNT; ++i) {
+        seg_listp[i] = NULL;
+    }
 
     if ((long)(heap_listp = mem_sbrk(4 * WSIZE)) == -1) {
         return -1;
@@ -171,7 +197,6 @@ int mm_init(void)
     PUT(heap_listp + (1 * WSIZE), PACK(DSIZE, 1));
     PUT(heap_listp + (2 * WSIZE), PACK(DSIZE, 1));
     PUT(heap_listp + (3 * WSIZE), PACK(0, 1));
-
     heap_listp += DSIZE;
 
     if (extend_heap(CHUNKSIZE / WSIZE) == NULL) {
@@ -182,9 +207,11 @@ int mm_init(void)
 
 static void* find_fit(size_t asize)
 {
-    for (void* ptr = free_listp; ptr != NULL; ptr = (void*)GET_NEXT(ptr)) {
-        if (GET_SIZE(HDRP(ptr)) >= asize) {
-           return ptr;
+    for (int idx = get_list_index(asize); idx < LIST_COUNT; ++idx) {
+        for (void* ptr = seg_listp[idx]; ptr != NULL; ptr = (void*)GET_NEXT(ptr)) {
+            if (GET_SIZE(HDRP(ptr)) >= asize) {
+            return ptr;
+            }
         }
     }
     return NULL;
