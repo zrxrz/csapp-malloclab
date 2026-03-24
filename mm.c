@@ -208,10 +208,22 @@ int mm_init(void)
 static void* find_fit(size_t asize)
 {
     for (int idx = get_list_index(asize); idx < LIST_COUNT; ++idx) {
+        void* best_ptr = NULL;
+        size_t min_diff = ~0;
         for (void* ptr = seg_listp[idx]; ptr != NULL; ptr = (void*)GET_NEXT(ptr)) {
-            if (GET_SIZE(HDRP(ptr)) >= asize) {
-            return ptr;
+            size_t csize = GET_SIZE(HDRP(ptr));
+            if (csize >= asize) {
+                if (csize == asize) {
+                    return ptr;
+                }
+                else if (csize - asize < min_diff) {
+                    best_ptr = ptr;
+                    min_diff = csize - asize;
+                }
             }
+        }
+        if (best_ptr != NULL) {
+            return best_ptr;
         }
     }
     return NULL;
