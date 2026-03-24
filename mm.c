@@ -229,20 +229,32 @@ static void* find_fit(size_t asize)
     return NULL;
 }
 
-static void place(void* bp, size_t asize)
+static void* place(void* bp, size_t asize)
 {
     delete_node(bp);
     size_t csize = GET_SIZE(HDRP(bp));
     if (asize + 2 * DSIZE <= csize) {
-        PUT(HDRP(bp), PACK(asize, 1));
-        PUT(FTRP(bp), PACK(asize, 1));
-        PUT(HDRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
-        PUT(FTRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
-        insert_node(NEXT_BLKP(bp));
-    }
+        if (asize >= 96) { 
+                PUT(HDRP(bp), PACK(csize - asize, 0));
+                PUT(FTRP(bp), PACK(csize - asize, 0));
+                void* new_bp = NEXT_BLKP(bp);
+                PUT(HDRP(new_bp), PACK(asize, 1));
+                PUT(FTRP(new_bp), PACK(asize, 1));
+                insert_node(bp); 
+                return new_bp;
+            } else {
+                PUT(HDRP(bp), PACK(asize, 1));
+                PUT(FTRP(bp), PACK(asize, 1));
+                PUT(HDRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+                PUT(FTRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+                insert_node(NEXT_BLKP(bp));
+                return bp;
+            }
+        }
     else {
         PUT(HDRP(bp), PACK(csize, 1));
         PUT(FTRP(bp), PACK(csize, 1));
+        return bp;
     }
 }
 
@@ -265,8 +277,7 @@ void *mm_malloc(size_t size)
 
     void* bp;
     if ((bp = find_fit(asize)) != NULL) {
-        place(bp, asize);
-        return bp;
+        return place(bp, asize);
     }
 
     size_t expandsize = MAX(asize, CHUNKSIZE);
@@ -274,8 +285,7 @@ void *mm_malloc(size_t size)
         return NULL;
     }
 
-    place(bp, asize);
-    return bp;
+    return place(bp, asize);
 }
 
 /*
@@ -287,6 +297,18 @@ void mm_free(void *ptr)
     PUT(HDRP(ptr), PACK(size, 0));     
     PUT(FTRP(ptr), PACK(size,0));
     coalesce(ptr);
+}
+
+static void shrink(void* bp, size_t asize)
+{
+    size_t csize = GET_SIZE(HDRP(bp));
+    if (asize + 2 * DSIZE <= csize) {
+        PUT(HDRP(bp), PACK(asize, 1));
+        PUT(FTRP(bp), PACK(asize, 1));
+        PUT(HDRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+        PUT(FTRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+        insert_node(NEXT_BLKP(bp));
+    }
 }
 
 /*
@@ -313,7 +335,9 @@ void *mm_realloc(void *ptr, size_t size)
     
     size_t casize = GET_SIZE(HDRP(ptr));
     if (asize <= casize) {
-        return ptr;
+        if (casize - asize >= 128) {
+            shrink(ptr, asize);
+        }
     }
     else {
         void* next_blk = NEXT_BLKP(ptr);
@@ -359,17 +383,5 @@ void *mm_realloc(void *ptr, size_t size)
     }
     return ptr;
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 
