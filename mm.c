@@ -277,18 +277,6 @@ void mm_free(void *ptr)
     coalesce(ptr);
 }
 
-static void shrink(void* bp, size_t asize)
-{
-    size_t csize = GET_SIZE(HDRP(bp));
-    if (asize + 2 * DSIZE <= csize) {
-        PUT(HDRP(bp), PACK(asize, 1));
-        PUT(FTRP(bp), PACK(asize, 1));
-        PUT(HDRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
-        PUT(FTRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
-        insert_node(NEXT_BLKP(bp));
-    }
-}
-
 /*
  * mm_realloc - Implemented simply in terms of mm_malloc and mm_free
  */
@@ -313,7 +301,7 @@ void *mm_realloc(void *ptr, size_t size)
     
     size_t casize = GET_SIZE(HDRP(ptr));
     if (asize <= casize) {
-        shrink(ptr, asize);
+        return ptr;
     }
     else {
         void* next_blk = NEXT_BLKP(ptr);
@@ -323,8 +311,6 @@ void *mm_realloc(void *ptr, size_t size)
             delete_node(next_blk);
             PUT(HDRP(ptr), PACK(casize + next_asize, 1));
             PUT(FTRP(ptr), PACK(casize + next_asize, 1));
-            // insert_node(ptr); leads block prev and next pointer override original data
-            shrink(ptr, asize);
         }
         else if (next_asize == 0) {
             if (mem_sbrk(asize - casize) == (void*)-1) {
@@ -345,7 +331,8 @@ void *mm_realloc(void *ptr, size_t size)
         }
         else {
             void* newptr;
-            if ((newptr = mm_malloc(size)) == NULL) {
+            size_t req_size = (size > 128) ? size * 2 : size;
+            if ((newptr = mm_malloc(req_size)) == NULL) {
                 return NULL;
             }
             
