@@ -250,6 +250,18 @@ void mm_free(void *ptr)
     coalesce(ptr);
 }
 
+static void shrink(void* bp, size_t asize)
+{
+    size_t csize = GET_SIZE(HDRP(bp));
+    if (asize + 2 * DSIZE <= csize) {
+        PUT(HDRP(bp), PACK(asize, 1));
+        PUT(FTRP(bp), PACK(asize, 1));
+        PUT(HDRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+        PUT(FTRP(NEXT_BLKP(bp)), PACK(csize - asize, 0));
+        insert_node(NEXT_BLKP(bp));
+    }
+}
+
 /*
  * mm_realloc - Implemented simply in terms of mm_malloc and mm_free
  */
@@ -264,18 +276,45 @@ void *mm_realloc(void *ptr, size_t size)
         return NULL;
     }
 
-    void* newptr;
-    if ((newptr = mm_malloc(size)) == NULL) {
-        return NULL;
+    size_t asize;
+    if (size <= DSIZE) {
+        asize = 2 * DSIZE;
     }
+    else {
+        asize = DSIZE * ((size + (DSIZE) + (DSIZE - 1)) / (DSIZE));
+    }
+    
+    size_t casize = GET_SIZE(HDRP(ptr));
+    if (asize <= casize) {
+        shrink(ptr, asize);
+    }
+    else {
+        void* next_blk = NEXT_BLKP(ptr);
+        size_t next_alloc = GET_ALLOC(HDRP(next_blk));
+        size_t next_asize = GET_SIZE(HDRP(next_blk));
+        if (!next_alloc && asize <= casize + next_asize) {
+            delete_node(next_blk);
+            PUT(HDRP(ptr), PACK(casize + next_asize, 1));
+            PUT(FTRP(ptr), PACK(casize + next_asize, 1));
+            // insert_node(ptr); leads block prev and next pointer override original data
+            shrink(ptr, asize);
+        }
+        else {
+            void* newptr;
+            if ((newptr = mm_malloc(size)) == NULL) {
+                return NULL;
+            }
+            
+            size_t old_size = casize - DSIZE;
+            size_t copy_size = (old_size < size ? old_size : size);
+            memcpy(newptr, ptr, copy_size);
 
-    size_t old_size = GET_SIZE(HDRP(ptr)) - DSIZE;
-    size_t copy_size = (old_size < size ? old_size : size);
-    memcpy(newptr, ptr, copy_size);
+            mm_free(ptr);
 
-    mm_free(ptr);
-
-    return newptr;
+            return newptr;
+        }
+    }
+    return ptr;
 }
 
 
